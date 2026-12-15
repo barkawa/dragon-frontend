@@ -1,0 +1,79 @@
+@import 'tailwindcss';
+@plugin "daisyui" {
+  themes: emerald --default;
+}
+
+main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(286px, 25vw, 348px);
+  height: 100dvh;
+}
+section {
+  position: relative;
+  overflow: hidden;
+}
+.canvas {
+  position: absolute;
+  inset: 0;
+}
+.zoom,
+.summary,
+.detail,
+.center {
+  position: absolute;
+  z-index: 2;
+}
+.zoom {
+  bottom: 22px;
+  left: 22px;
+}
+.summary {
+  right: 20px;
+  bottom: 30px;
+}
+.center {
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+}
+aside > * {
+  flex-shrink: 0;
+}
+#depth {
+  appearance: textfield;
+}
+#depth::-webkit-inner-spin-button {
+  appearance: none;
+}
+
+i {
+  display: block;
+  width: 13px;
+  height: 13px;
+  border-radius: 100%;
+  background: #10786f;
+  margin: 0 3px;
+  flex-shrink: 0;
+}
+i.diamond {
+  background: #8056bf;
+  border-radius: 1px;
+  transform: rotate(45deg);
+  width: 12px;
+  height: 12px;
+  margin: 0 3.5px;
+}
+#genes i {
+  width: 9px;
+  height: 9px;
+}
+@media (max-width: 780px) {
+  main {
+    grid-template-columns: minmax(0, 1fr) 238px;
+  }
+  .summary {
+    bottom: 80px;
+    left: 20px;
+    right: auto;
+  }
+}

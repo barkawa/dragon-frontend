@@ -1,0 +1,127 @@
+import { readFileSync } from 'node:fs'
+import { chromium } from 'playwright-core'
+import { createServer, preview } from 'vite'
+import assert from 'node:assert/strict'
+
+const files = process.argv.slice(2)
+assert(files.length, 'Supply at least one network file')
+const server = process.env.DEV
+  ? await (
+      await createServer({ server: { host: '127.0.0.1' }, optimizeDeps: { force: true } })
+    ).listen()
+  : await preview({ preview: { host: '127.0.0.1' } })
+const browser = await chromium.launch({
+  executablePath: process.env.CHROMIUM || '/usr/bin/chromium',
+})
+try {
+  const page = await browser.newPage({ viewport: { width: 1250, height: 800 } })
+  const errors: unknown[] = []
+  page.setDefaultTimeout(10000)
+  page.on('pageerror', (e) => {
+    errors.push(e)
+    console.error(e)
+  })
+
+  const url = server.resolvedUrls!.local[0]
+  page.on('request', (req) => {
+    if (!req.url().startsWith(url)) errors.push(req.url())
+  })
+  await page.goto(url)
+  await page.locator('canvas').first().waitFor()
+  const gene = page.locator('#gene')
+  const picker = page.locator('input[type=file]')
+  const summary = page.locator('.summary')
+  assert(await gene.isDisabled())
+  if (process.env.SHOTS) await page.screenshot({ path: '/tmp/empty.png' })
+  // Sample renderer RSS on Linux, including the dedicated worker.
+  const cdp = await browser.newBrowserCDPSession()
+  const { processInfo } = await cdp.send('SystemInfo.getProcessInfo')
+  const renderers = processInfo.filter((p) => p.type === 'renderer')
+  function rss() {
+    let kb = 0
+    if (process.platform === 'linux') {
+      for (const renderer of renderers) {
+        try {
+          const status = readFileSync('/proc/' + renderer.id + '/status', 'utf8')
+          kb += Number(status.match(/VmRSS:\s+(\d+)/)?.[1] ?? 0)
+        } catch {
+          /* Chromium may have released a spare renderer. */
+        }
+      }
+    }
+    return Math.round(kb / 1024)
+  }
+  const baseline = rss()
+  for (const file of files) {
+    let peak = 0
+    const sample = setInterval(() => (peak = Math.max(peak, rss() - baseline)), 50)
+    sample.unref()
+    const start = Date.now()
+    await picker.setInputFiles(file)
+    await page.getByRole('progressbar').waitFor()
+    if (process.env.SHOTS) await page.screenshot({ path: '/tmp/loading.png' })
+    await page.waitForFunction(
+      () => document.querySelector('#gene:enabled') || document.querySelector('.error'),
+    )
+    assert.equal(await page.locator('.error').count(), 0)
+    console.log(file, Date.now() - start, 'ms load')
+    const cutoff = page.locator('#cutoff')
+    assert.equal(await cutoff.inputValue(), '0.05')
+    await cutoff.press('ArrowUp')
+    assert.equal(await cutoff.inputValue(), '0.055')
+    await cutoff.press('ArrowDown')
+    assert.equal(await cutoff.inputValue(), '0.05')
+    await gene.click()
+    await gene.fill('znf133')
+    if (!(await page.getByRole('option').count())) await gene.fill('')
+    const choice = page.getByRole('option').first()
+    const name = await choice.textContent()
+    const picked = Date.now()
+    await choice.click()
+    await summary.waitFor()
+    console.log(name, await summary.innerText(), Date.now() - picked, 'ms select')
+    await page.getByLabel('Increase depth').click()
+    await summary.waitFor()
+    console.log('Depth 2', await summary.innerText())
+    if (process.env.SHOTS) await page.screenshot({ path: '/tmp/graph.png' })
+    await page.getByLabel('Zoom in').click()
+    await page.getByLabel('Zoom out').click()
+    await page.getByLabel('Fit graph').click()
+    await page.locator('#depth').fill('0')
+    await summary.waitFor()
+    assert.match(await summary.innerText(), /1 feature · 0 connections/)
+    await gene.click()
+    await gene.fill('tp53')
+    const methylation = page.getByRole('option').filter({ hasText: 'Methylation' }).first()
+    if (await methylation.count()) {
+      await methylation.click()
+      await summary.waitFor()
+      assert.equal(await page.locator('.search small').innerText(), 'Methylation')
+    } else await gene.press('Escape')
+
+    if (process.env.SHOTS) {
+      await page.locator('#depth').fill('1')
+      await summary.waitFor()
+      await page.screenshot({ path: '/tmp/methylation.png' })
+      await page.locator('#depth').fill('0')
+      await summary.waitFor()
+    }
+    await page.locator('#cutoff').fill('1')
+    await summary.waitFor()
+    await page.locator('#depth').fill('1')
+    await page.locator('.notice').waitFor()
+    clearInterval(sample)
+    if (baseline) console.log(peak, 'MiB peak renderer RSS increase')
+  }
+  await picker.setInputFiles({
+    name: 'invalid.parquet',
+    mimeType: 'application/octet-stream',
+    buffer: Buffer.from('bad'),
+  })
+  await page.locator('.error').waitFor()
+  assert(await gene.isEnabled())
+  assert.deepEqual(errors, [])
+} finally {
+  await browser.close()
+  await server.close()
+}

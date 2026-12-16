@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { drawLabels, labelLimit } from './labels'
   import cytoscape from 'cytoscape'
   import { onMount } from 'svelte'
   import Plus from '@lucide/svelte/icons/plus'
@@ -19,6 +20,7 @@
     select: (id: number) => void
   } = $props()
   let container: HTMLDivElement
+  let labels: HTMLCanvasElement
   let cy = $state.raw<cytoscape.Core>()
   let tip = $state<{ x: number; y: number; text: string }>()
 
@@ -52,7 +54,7 @@
             'background-color': '#10786f',
             width: 30,
             height: 30,
-            label: 'data(label)',
+            label: 'data(canvasLabel)',
             'font-family': getComputedStyle(container).fontFamily,
             'font-size': 13,
             color: '#303b50',
@@ -145,9 +147,14 @@
     cy.elements().remove()
     if (!graph) return
     const { maximum, version } = graph
+    const useOverlay = graph.nodes.length <= labelLimit
     cy.add([
       ...graph.nodes.map(({ id, x, y }, i) => ({
-        data: { id: String(id), label: features[id].gene },
+        data: {
+          id: String(id),
+          label: features[id].gene,
+          canvasLabel: useOverlay ? '' : features[id].gene,
+        },
         position: { x, y },
         classes: [
           features[id].methylation ? 'methylation' : 'expression',
@@ -166,6 +173,26 @@
     fit()
 
     const view = cy
+    // Keep fine edges and small markers visible at overview scale.
+    function updateOverview() {
+      const scale = Math.min(1.7, Math.max(1, 0.44 / view.zoom()))
+      view.batch(() => {
+        view.nodes().forEach((node) => {
+          const size = (node.hasClass('methylation') ? 38 : 30) * scale
+          node.style({ width: size, height: size })
+        })
+        view.edges().forEach((edge) => {
+          edge.style('width', edge.data('width') * scale)
+        })
+      })
+    }
+    const renderLabels = () => drawLabels(view, labels)
+    if (useOverlay) {
+      updateOverview()
+      view.on('zoom', updateOverview)
+      view.on('render', renderLabels)
+    }
+
     const source = worker
     const nodes = graph.nodes.map((node) => view.getElementById(String(node.id)))
     // Coalesce worker ticks when a large graph takes longer than one frame to draw.
@@ -188,6 +215,11 @@
     }
     source?.addEventListener('message', move)
     return () => {
+      if (useOverlay) {
+        view.off('zoom', updateOverview)
+        view.off('render', renderLabels)
+        labels.getContext('2d')?.clearRect(0, 0, labels.width, labels.height)
+      }
       source?.removeEventListener('message', move)
       if (pendingFrame !== undefined) cancelAnimationFrame(pendingFrame)
     }
@@ -195,6 +227,11 @@
 </script>
 
 <div class="canvas" bind:this={container}></div>
+<canvas
+  class="pointer-events-none absolute inset-0 h-full w-full"
+  aria-hidden="true"
+  bind:this={labels}
+></canvas>
 {#if tip}
   <div
     class="detail pointer-events-none whitespace-pre-line rounded-box bg-base-100 px-4 py-3 text-sm shadow-lg"

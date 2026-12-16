@@ -1,3 +1,4 @@
+import { initialLayout } from './initialLayout.ts'
 import { forceSimulation, forceLink, forceManyBody, forceCollide, forceX, forceY } from 'd3-force'
 import type { Edge, Feature } from './network.ts'
 
@@ -95,20 +96,33 @@ function clearEdges(nodes: LayoutNode[], links: { source: LayoutNode; target: La
 }
 
 export function createLayout(ids: number[], edges: Edge[], features: Feature[]) {
-  const nodes = startingPositions(ids, edges, features)
+  // A single ring and very large networks use the scalable D3 layout directly.
+  const root = ids[0]
+  const hasBranches =
+    ids.length - 1 > edges.filter((edge) => edge.source === root || edge.target === root).length
+  const compact = hasBranches && ids.length <= 175 && edges.length <= 400
+  const nodes = compact
+    ? initialLayout(ids, edges, features)
+    : startingPositions(ids, edges, features)
   const byId = new Map(nodes.map((node) => [node.id, node]))
   const links = edges.map((edge) => ({
     source: byId.get(edge.source)!,
     target: byId.get(edge.target)!,
   }))
-  const simulation = forceSimulation(nodes)
-    .stop()
-    .force('links', forceLink(links).distance(155))
-    .force('charge', forceManyBody().strength(-1200))
-    .force('x', forceX().strength(0.018))
-    .force('y', forceY().strength(0.04))
-    .force('spacing', forceCollide<LayoutNode>((node) => node.radius).iterations(2))
-    .alphaDecay(0.042)
+
+  // Preserve the relaxed branch lengths during interactive dragging.
+  const springs = forceLink(links).distance(155)
+  if (compact)
+    springs.distance(({ source, target }) => Math.hypot(source.x - target.x, source.y - target.y))
+  const simulation = forceSimulation(nodes).stop().force('links', springs).alphaDecay(0.042)
+  if (!compact) {
+    simulation
+      .force('charge', forceManyBody().strength(-1200))
+      .force('x', forceX().strength(0.018))
+      .force('y', forceY().strength(0.04))
+  }
+
+  simulation.force('spacing', forceCollide<LayoutNode>((node) => node.radius).iterations(2))
 
   // Keep the quadratic pass out of large layouts.
   if (nodes.length * links.length <= 120000)

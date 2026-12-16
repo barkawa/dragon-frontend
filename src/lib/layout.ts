@@ -1,4 +1,4 @@
-import { initialLayout } from './initialLayout.ts'
+import { crosses, distanceSquared, initialLayout } from './initialLayout.ts'
 import { forceSimulation, forceLink, forceManyBody, forceCollide, forceX, forceY } from 'd3-force'
 import type { Edge, Feature } from './network.ts'
 
@@ -95,17 +95,22 @@ function clearEdges(nodes: LayoutNode[], links: { source: LayoutNode; target: La
   }
 }
 
-export function createLayout(ids: number[], edges: Edge[], features: Feature[]) {
+export function createLayout(ids: number[], edges: Edge[], features: Feature[], order?: Edge[]) {
   // A single ring and very large networks use the scalable D3 layout directly.
   const root = ids[0]
   const hasBranches =
     ids.length - 1 > edges.filter((edge) => edge.source === root || edge.target === root).length
   const compact = hasBranches && ids.length <= 175 && edges.length <= 400
+
+  // The ring seed visits neighbors from the front, while startingPositions
+  // pops them from a stack. Give both the same traversal priority.
+  // For single-hop hubs the spring order also affects where spokes settle.
+  const springEdges = compact ? edges : (order ?? edges)
   const nodes = compact
-    ? initialLayout(ids, edges, features)
-    : startingPositions(ids, edges, features)
+    ? initialLayout(ids, edges, features, order?.toReversed())
+    : startingPositions(ids, springEdges, features)
   const byId = new Map(nodes.map((node) => [node.id, node]))
-  const links = edges.map((edge) => ({
+  const links = springEdges.map((edge) => ({
     source: byId.get(edge.source)!,
     target: byId.get(edge.target)!,
   }))
@@ -128,4 +133,73 @@ export function createLayout(ids: number[], edges: Edge[], features: Feature[]) 
   if (nodes.length * links.length <= 120000)
     simulation.force('clearEdges', clearEdges(nodes, links))
   return { simulation, nodes, byId }
+}
+
+export type Layout = ReturnType<typeof createLayout>
+
+// A line through an unrelated marker can suggest a false connection.
+// Count it twice as heavily as a crossing between two lines.
+export function layoutPenalty({ nodes, byId }: Layout, edges: Edge[]) {
+  const links = edges.map(({ source, target }) => ({ a: byId.get(source)!, b: byId.get(target)! }))
+  let score = 0
+  for (const [i, link] of links.entries()) {
+    for (let j = 0; j < i; j++) {
+      if (crosses(link, links[j])) score++
+    }
+
+    for (const node of nodes) {
+      if (node === link.a || node === link.b) continue
+      if (distanceSquared(node, link) < 16 ** 2) score += 2
+    }
+  }
+  return score
+}
+
+// Fixed seeds keep repeated visits reproducible. Only the traversal order
+// changes, leaving the measured correlations and input rows intact.
+function shuffledEdges(edges: Edge[], seed: number) {
+  const ranked = edges.map((edge) => {
+    seed = (seed * 16807) % 2147483647
+    return { edge, rank: seed }
+  })
+  ranked.sort((a, b) => a.rank - b.rank)
+  return ranked.map(({ edge }) => edge)
+}
+
+export async function settleLayout(
+  ids: number[],
+  edges: Edge[],
+  features: Feature[],
+  cancelled: () => boolean,
+) {
+  const attempts = ids.length <= 80 && edges.length <= 120 ? 8 : 1
+  let best: Layout | undefined
+  let lowestPenalty = Infinity
+
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    if (attempt > 0) {
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      if (cancelled()) return
+    }
+
+    const order = attempt === 0 ? undefined : shuffledEdges(edges, attempt)
+    const candidate = createLayout(ids, edges, features, order)
+    for (let i = 0; i < 140; i += 10) {
+      candidate.simulation.tick(10)
+      if (ids.length > 100) {
+        await new Promise((resolve) => setTimeout(resolve, 0))
+        if (cancelled()) return
+      }
+    }
+
+    // Avoid quadratic scoring when there is no alternative to compare.
+    if (attempts === 1) return candidate
+    const score = layoutPenalty(candidate, edges)
+    if (score === 0) return candidate
+    if (score < lowestPenalty) {
+      lowestPenalty = score
+      best = candidate
+    }
+  }
+  return best
 }

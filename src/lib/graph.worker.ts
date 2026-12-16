@@ -1,4 +1,5 @@
-import { createLayout, type LayoutNode } from './layout.ts'
+import { settleLayout, type Layout, type LayoutNode } from './layout.ts'
+import { measureOrientations } from './orientation.ts'
 import { readNetwork } from './read.ts'
 import { defaultCutoff, maxVisibleEdges } from './network.ts'
 import type { Network, Feature, Selection, Counts, Edge } from './network.ts'
@@ -31,6 +32,7 @@ export type Response =
       neighborhood?: Neighborhood
       version: number
       nodes: LayoutNode[]
+      orientations: ReturnType<typeof measureOrientations>
       edges: Edge[]
       maximum: number
     }
@@ -39,7 +41,7 @@ let network: Network
 let index: ReturnType<Network['filter']>
 let cache: { minimum: number; groups: ReturnType<Network['components']> } | undefined
 let latest = 0
-let layout: ReturnType<typeof createLayout> | undefined
+let layout: Layout | undefined
 
 function send(message: Response) {
   self.postMessage(message)
@@ -106,14 +108,13 @@ self.onmessage = async ({ data }: { data: Request }) => {
       return
     }
 
-    layout = createLayout(ids, edges, network.features)
-    const { simulation, nodes } = layout
-    for (let i = 0; i < 140; i += 10) {
-      simulation.tick(10)
-      if (nodes.length > 100) await new Promise((resolve) => setTimeout(resolve, 0))
-      if (latest !== version) return
-    }
-    send({ type: 'graph', version, neighborhood, nodes, edges, maximum })
+    const settled = await settleLayout(ids, edges, network.features, () => latest !== version)
+    if (!settled || latest !== version) return
+
+    layout = settled
+    const { simulation, nodes } = settled
+    const orientations = measureOrientations(nodes)
+    send({ type: 'graph', version, neighborhood, nodes, edges, maximum, orientations })
 
     // Only positions change during a drag. Avoid copying all the edge metadata per tick.
     function sendPositions() {

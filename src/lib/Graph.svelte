@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { drawLabels, labelLimit } from './labels'
+  import { drawLabels, labelLimit, markerDiameter } from './labels'
+  import { bestOrientation, fitPadding, maxFitZoom, rotate } from './orientation'
   import cytoscape from 'cytoscape'
   import { onMount, tick } from 'svelte'
   import Crosshair from '@lucide/svelte/icons/crosshair'
@@ -24,6 +25,8 @@
   } = $props()
   let container: HTMLDivElement
   let labels: HTMLCanvasElement
+  let rotation = { cos: 1, sin: 0 }
+  let manuallyAdjusted = false
   let cy = $state.raw<cytoscape.Core>()
   let tip = $state<{ x: number; y: number; text: string }>()
   let probes: ProbeDialog
@@ -51,9 +54,9 @@
 
   function fit() {
     if (!cy || !cy.nodes().length) return
-    cy.fit(undefined, 65)
-    if (cy.zoom() > 1.35) {
-      cy.zoom(1.35)
+    cy.fit(undefined, fitPadding)
+    if (cy.zoom() > maxFitZoom) {
+      cy.zoom(maxFitZoom)
       cy.center()
     }
   }
@@ -121,7 +124,9 @@
     view.on('drag dragfree', 'node', (event) => {
       if (!graph || !worker) return
       const node = event.target
-      const { x, y } = node.position()
+      // Keep the worker simulation in its original coordinate system.
+      manuallyAdjusted = true
+      const { x, y } = rotate(node.position(), { cos: rotation.cos, sin: -rotation.sin })
       worker.postMessage({
         type: 'drag',
         version: graph.version,
@@ -162,6 +167,15 @@
     view.on('mouseout drag viewport', () => (tip = undefined))
     const observer = new ResizeObserver(() => {
       view.resize()
+      // Once the user has dragged a node, preserve their arrangement.
+      if (graph && !manuallyAdjusted) {
+        const { orientations, nodes } = graph
+        const next = bestOrientation(orientations, view.width(), view.height())
+        if (next !== rotation) {
+          rotation = next
+          view.nodes().positions((_, i) => rotate(nodes[i], rotation))
+        }
+      }
       fit()
     })
     observer.observe(container)
@@ -178,7 +192,9 @@
     tip = undefined
     cy.elements().remove()
     if (!graph) return
-    const { maximum, version } = graph
+    const { maximum, version, orientations } = graph
+    manuallyAdjusted = false
+    rotation = bestOrientation(orientations, cy.width(), cy.height())
     const useOverlay = graph.nodes.length <= labelLimit
     cy.add([
       ...graph.nodes.map(({ id, x, y }, i) => ({
@@ -187,7 +203,7 @@
           label: features[id].gene,
           canvasLabel: useOverlay ? '' : features[id].gene,
         },
-        position: { x, y },
+        position: rotate({ x, y }, rotation),
         classes: [
           features[id].methylation ? 'methylation' : 'expression',
           ...(i === 0 ? ['root'] : []),
@@ -205,12 +221,16 @@
     fit()
 
     const view = cy
-    // Keep fine edges and small markers visible at overview scale.
+    // Only the small-graph overlay measures local spacing.
     function updateOverview() {
-      const scale = Math.min(1.7, Math.max(1, 0.44 / view.zoom()))
+      const zoom = view.zoom()
+      const scale = Math.min(1.7, Math.max(1, 0.44 / zoom))
+      const markers = view.nodes()
+      const points = markers.map((node) => node.position())
       view.batch(() => {
-        view.nodes().forEach((node) => {
-          const size = (node.hasClass('methylation') ? 38 : 30) * scale
+        markers.forEach((node, i) => {
+          const diameter = node.hasClass('methylation') ? 38 : 30
+          const size = markerDiameter(diameter, zoom, points, i)
           node.style({ width: size, height: size })
         })
         view.edges().forEach((edge) => {
@@ -241,7 +261,7 @@
       view.batch(() => {
         nodes.forEach((node, i) => {
           if (node.grabbed()) return
-          node.position({ x: positions[2 * i], y: positions[2 * i + 1] })
+          node.position(rotate({ x: positions[2 * i], y: positions[2 * i + 1] }, rotation))
         })
       })
     }

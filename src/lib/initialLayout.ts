@@ -1,10 +1,9 @@
 import type { Edge, Feature } from './network.ts'
 
-type Point = { id: number; x: number; y: number; dx: number; dy: number }
+type Point = { x: number; y: number }
 type Link = { a: Point; b: Point }
 
-// Each hop gets its own ring. Keep siblings together and visit the strongest
-// connections first when discovering the next ring.
+// Each hop gets its own ring. Visit siblings together in the supplied order.
 function seedRings(root: number, edges: Edge[]) {
   const adjacency = new Map<number, number[]>()
   function connect(a: number, b: number) {
@@ -12,8 +11,7 @@ function seedRings(root: number, edges: Edge[]) {
     if (neighbors) neighbors.push(b)
     else adjacency.set(a, [b])
   }
-  const byStrength = [...edges].sort((a, b) => Math.abs(b.correlation) - Math.abs(a.correlation))
-  for (const { source, target } of byStrength) {
+  for (const { source, target } of edges) {
     connect(source, target)
     connect(target, source)
   }
@@ -41,7 +39,7 @@ function seedRings(root: number, edges: Edge[]) {
   )
 }
 
-function distanceSquared(p: Point, { a, b }: Link) {
+export function distanceSquared(p: Point, { a, b }: Link) {
   const x = b.x - a.x
   const y = b.y - a.y
   const projection = ((p.x - a.x) * x + (p.y - a.y) * y) / (x * x + y * y || 1)
@@ -51,6 +49,12 @@ function distanceSquared(p: Point, { a, b }: Link) {
 
 function side({ a, b }: Link, p: Point) {
   return (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x)
+}
+
+export function crosses(edge: Link, other: Link) {
+  return (
+    side(edge, other.a) * side(edge, other.b) < 0 && side(other, edge.a) * side(other, edge.b) < 0
+  )
 }
 
 // Evaluate only geometry affected by moving this point. Penalize crossings,
@@ -69,8 +73,7 @@ function penalty(p: Point, incident: Link[], points: Point[], links: Link[]) {
     const { a, b } = edge
     score += 0.08 * (Math.hypot(a.x - b.x, a.y - b.y) - 1.3) ** 2
     for (const other of links) {
-      if (side(edge, other.a) * side(edge, other.b) < 0 && side(other, a) * side(other, b) < 0)
-        score++
+      if (crosses(edge, other)) score++
     }
     for (const other of points) {
       if (other !== a && other !== b && distanceSquared(other, edge) < 0.04) score += 0.6
@@ -99,9 +102,12 @@ function untangle(points: Point[], links: Link[]) {
 
 // Fruchterman–Reingold relaxation. Let the focus move with its branch while
 // arranging the graph. Pin it only once the initial layout has settled.
-export function initialLayout(ids: number[], edges: Edge[], features: Feature[]) {
+export function initialLayout(ids: number[], edges: Edge[], features: Feature[], order?: Edge[]) {
   const root = ids[0]
-  const points = seedRings(root, edges)
+  // Start with the strongest connections unless trying an alternative order.
+  const neighbors =
+    order ?? [...edges].sort((a, b) => Math.abs(b.correlation) - Math.abs(a.correlation))
+  const points = seedRings(root, neighbors)
   const byId = new Map(points.map((p) => [p.id, p]))
   const links = edges.map((edge) => ({ a: byId.get(edge.source)!, b: byId.get(edge.target)! }))
   const iterations = 125

@@ -4,6 +4,15 @@ Keep the app independent of other checkouts and datasets. Process selected files
 Keep scientific labels clear and leave implementation details out of the interface.
 Keep expensive data processing and layout work off the UI thread.
 
+## UI design
+
+Use the current daisyUI theme for standard UI elements. Do not modify the theme.
+Keep default component styles wherever possible.
+
+Keep the interface minimal. Give every element a functional purpose and omit
+decoration. Make each control's purpose clear through its label, appearance
+and placement. Do not add text explaining what controls do.
+
 ## Code readability
 
 Write for the next person who will read and change the code.

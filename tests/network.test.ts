@@ -61,16 +61,27 @@ test('rejects invalid files', async () => {
   await assert.rejects(readNetwork(new Blob(['bad file']), () => {}))
 })
 
-test('initial strength uses the interpolated 95th percentile of significant magnitudes', () => {
+test('percentiles interpolate absolute correlations within the active cutoff', () => {
   const network = example()
   network.correlation[3] = -0.4
-  assert.ok(Math.abs(network.initialMinimum(network.filter(0.005)) - 0.385) < 1e-12)
-  assert.equal(network.initialMinimum(network.filter(0.002)), 0.1)
-  assert.equal(network.initialMinimum(network.filter(0.001)), 0)
+  const index = network.filter(0.005)
+  assert.ok(Math.abs(index.correlationPercentile(95) - 0.385) < 1e-12)
+  assert.ok(Math.abs(index.correlationPercentile(95.1) - 0.3853) < 1e-12)
+  assert.equal(index.correlationPercentile(50), 0.25)
+  assert.equal(index.correlationPercentile(0), 0.1)
+  assert.equal(index.correlationPercentile(100), 0.4)
+  assert.equal(network.filter(1).correlationPercentile(100), 0.7)
+  assert.equal(network.filter(0.002).correlationPercentile(95), 0.1)
+  assert.equal(network.filter(0.001).correlationPercentile(95), 0)
+})
+
+test('the 100th percentile keeps all edges tied for strongest magnitude', () => {
+  const network = example()
   network.correlation.fill(-0.2)
   const index = network.filter(1)
-  assert.equal(network.initialMinimum(index), 0.2)
-  assert.equal(network.components(index, 0.2)[0].size, 5)
+  const minimum = index.correlationPercentile(100)
+  assert.equal(minimum, 0.2)
+  assert.equal(network.components(index, minimum)[0].size, 5)
 })
 
 test('strong components exclude weak internal edges and join across qualifying bridges', () => {

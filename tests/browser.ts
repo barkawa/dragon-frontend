@@ -111,16 +111,17 @@ try {
 
     if (process.env.SHOTS) await page.screenshot({ path: '/tmp/loading.png' })
     await page.waitForFunction(
-      () => document.querySelector('#minimum:enabled') || document.querySelector('.error'),
+      () => document.querySelector('#percentile:enabled') || document.querySelector('.error'),
     )
     assert.equal(await page.locator('.error').count(), 0)
     console.log(file, Date.now() - start, 'ms load')
     const navigation = page.getByRole('navigation', { name: 'Neighborhoods' })
     const empty = page.getByText('No matching neighborhoods')
     await navigation.or(empty).waitFor()
-    const minimum = page.locator('#minimum')
-    const initial = await minimum.inputValue()
-    assert(initial && Number(initial) >= 0 && Number(initial) <= 1)
+    const percentile = page.getByRole('spinbutton', {
+      name: 'Absolute partial correlation percentile',
+    })
+    assert.equal(await percentile.inputValue(), '95')
     if (await navigation.count()) {
       if (process.env.SHOTS) await page.screenshot({ path: '/tmp/neighborhood.png' })
       const previous = page.getByLabel('Previous neighborhood')
@@ -139,14 +140,28 @@ try {
         await navigation.getByText(/^1 \/ /).waitFor()
       }
     }
-    await minimum.fill('1')
+    await percentile.press('ArrowUp')
+    assert.equal(await percentile.inputValue(), '95.1')
+    await percentile.press('ArrowDown')
+    assert.equal(await percentile.inputValue(), '95')
+    const invalidPercentile = page.getByText('Enter a percentile between 0 and 100.')
+    for (const value of ['', '-1', '101']) {
+      await percentile.fill(value)
+      await invalidPercentile.waitFor()
+    }
+    await percentile.fill('0')
+    await invalidPercentile.waitFor({ state: 'hidden' })
+    await percentile.fill('100')
     await navigation.or(empty).waitFor()
-    await page.getByRole('button', { name: 'Gene', exact: true }).click()
-    await gene.waitFor()
     const cutoff = page.locator('#cutoff')
     assert.equal(await cutoff.inputValue(), '0.05')
     await cutoff.press('ArrowUp')
     assert.equal(await cutoff.inputValue(), '0.055')
+    await navigation.or(empty).waitFor()
+    assert.equal(await percentile.inputValue(), '100')
+    await page.getByRole('button', { name: 'Gene', exact: true }).click()
+    await gene.waitFor()
+    assert.equal(await percentile.count(), 0)
     await cutoff.press('ArrowDown')
     assert.equal(await cutoff.inputValue(), '0.05')
     await gene.click()

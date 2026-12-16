@@ -16,7 +16,7 @@ export type Request = Drag | { file: File } | (Selection & { version: number; co
 export type Neighborhood = { root: number; position: number; total: number }
 export type Response =
   | { type: 'progress'; percent: number }
-  | { type: 'loaded'; features: Feature[]; minimum: number }
+  | { type: 'loaded'; features: Feature[] }
   | { type: 'error' }
   | { type: 'empty'; version: number }
   | {
@@ -51,7 +51,7 @@ self.onmessage = async ({ data }: { data: Request }) => {
       network = await readNetwork(data.file, (percent) => send({ type: 'progress', percent }))
       index = network.filter(defaultCutoff)
       cache = undefined
-      send({ type: 'loaded', features: network.features, minimum: network.initialMinimum(index) })
+      send({ type: 'loaded', features: network.features })
       return
     }
 
@@ -83,7 +83,8 @@ self.onmessage = async ({ data }: { data: Request }) => {
     let neighborhood: Neighborhood | undefined
     let selection
     if (data.view === 'neighborhood') {
-      const { minimum, position } = data
+      const { percentile, position } = data
+      const minimum = index.correlationPercentile(percentile)
       if (cache?.minimum !== minimum) {
         cache = { minimum, groups: network.components(index, minimum) }
       }

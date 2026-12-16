@@ -30,11 +30,11 @@
   let root = $state<number>()
   let depth = $state<number | undefined>(1)
   let view = $state<'gene' | 'neighborhood'>('gene')
-  let minimum = $state<number | undefined>()
+  const defaultPercentile = 95
+  let percentile = $state<number | undefined>(defaultPercentile)
   let position = $state(0)
   let empty = $state(false)
   const neighborhood = $derived(graph?.neighborhood ?? warning?.neighborhood)
-  const validMinimum = $derived(minimum !== undefined && minimum >= 0 && minimum <= 1)
   let cutoff = $state<number | undefined>(defaultCutoff)
   let busy = $state(false)
   let version = 0
@@ -42,6 +42,7 @@
   const disabled = $derived(!features.length || progress !== undefined)
   const matches = $derived(open ? search(features, query) : [])
   const validDepth = $derived(depth !== undefined && Number.isSafeInteger(depth) && depth >= 0)
+  const validPercentile = $derived(percentile !== undefined && percentile >= 0 && percentile <= 100)
   const validCutoff = $derived(cutoff !== undefined && cutoff > 0 && cutoff <= 1)
   const maximum = $derived(graph?.maximum ? Number(graph.maximum.toPrecision(3)) : 0)
 
@@ -90,7 +91,7 @@
         progress = undefined
         depth = 1
         cutoff = defaultCutoff
-        minimum = data.minimum
+        percentile = defaultPercentile
         view = 'neighborhood'
         position = 0
         update()
@@ -115,8 +116,8 @@
 
     let request: Request
     if (view === 'neighborhood') {
-      if (minimum === undefined || !validMinimum) return
-      request = { view, minimum, position, cutoff, version, confirmed }
+      if (percentile === undefined || !validPercentile) return
+      request = { view, percentile, position, cutoff, version, confirmed }
     } else {
       if (root === undefined || depth === undefined || !validDepth) return
       request = { view, root, depth, cutoff, version, confirmed }
@@ -216,7 +217,7 @@
             ? 'This view is too large to display.'
             : 'This view may take a moment to draw.'}
           {view === 'neighborhood'
-            ? 'Increase the minimum absolute partial correlation or lower the adjusted p-value cutoff.'
+            ? 'Raise the correlation percentile or lower the adjusted p-value cutoff.'
             : 'Reduce the depth or lower the adjusted p-value cutoff.'}
         </p>
         {#if !warning.blocked}<button class="btn btn-sm" onclick={() => update(true)}>
@@ -287,28 +288,28 @@
       </button>
     </div>
     {#if view === 'neighborhood'}
-      <label class="label mb-2 whitespace-normal" for="minimum">
-        Minimum absolute partial correlation
+      <label class="label mb-2 whitespace-normal" for="percentile">
+        Absolute partial correlation percentile
       </label>
       <input
-        id="minimum"
+        id="percentile"
         class="input w-full"
         type="number"
         min="0"
-        max="1"
-        step="any"
+        max="100"
+        step="0.1"
         {disabled}
         bind:value={
-          () => minimum,
+          () => percentile,
           (value) => {
-            minimum = value
+            percentile = value ?? undefined
             position = 0
             update(false, 250)
           }
         }
       />
-      {#if !validMinimum}<p class="error mt-2 text-error text-sm">
-          Enter a value between 0 and 1.
+      {#if !validPercentile}<p class="error mt-2 text-error text-sm">
+          Enter a percentile between 0 and 100.
         </p>{/if}
     {:else}
       <div class="search relative">

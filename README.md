@@ -33,10 +33,11 @@ drag the background to pan, and scroll to zoom. Hover for details.
 - Neighborhoods are connected groups of at least two features with no depth
   limit. Each displayed edge must also meet the minimum absolute partial
   correlation. A single qualifying bridge joins two groups.
-- The minimum starts at the linearly interpolated 95th percentile of absolute
-  partial correlations passing the initial cutoff, or zero if none qualify.
-  Ties are included, so more than 5% of edges may qualify. Changing the
-  adjusted p-value cutoff preserves this editable minimum.
+- Enter a percentile of absolute partial correlations among edges passing the
+  current adjusted p-value cutoff. The default is 95. The arrow keys adjust it
+  in 0.1-point steps. Changing the cutoff recalculates the minimum at the selected
+  percentile using linear interpolation. At 0 all qualifying edges remain.
+  At 100 only the strongest remain, including ties.
 - Larger groups appear first. The most connected feature gives each group
   its title. Ties use gene name alphabetically, then expression before methylation.
 - Gene view ignores the correlation minimum. Depth counts undirected steps from the selected feature. Depth 0 shows only

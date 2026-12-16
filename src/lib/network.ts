@@ -3,7 +3,7 @@ export type Edge = { source: number; target: number; correlation: number; adjust
 export const defaultCutoff = 0.05
 export type Selection =
   | { view: 'gene'; root: number; depth: number; cutoff: number }
-  | { view: 'neighborhood'; position: number; minimum: number; cutoff: number }
+  | { view: 'neighborhood'; position: number; percentile: number; cutoff: number }
 export type Counts = { nodes: number; edges: number }
 
 export function parseFeature(name: string, id: number): Feature {
@@ -64,22 +64,27 @@ export class Network {
       rows[cursor[source[i]]++] = i
       rows[cursor[target[i]]++] = i
     }
-    return { cutoff, maximum, offsets, rows }
-  }
 
-  initialMinimum(index: ReturnType<Network['filter']>) {
-    // Each edge occurs twice in the adjacency index. Sample it only once.
-    const magnitudes = new Float64Array(index.rows.length / 2)
-    if (!magnitudes.length) return 0
-    let next = 0
-    for (let row = 0; row < this.adjusted.length; row++) {
-      if (this.adjusted[row] < index.cutoff) magnitudes[next++] = Math.abs(this.correlation[row])
+    // Sort once per cutoff, and only if Neighborhood view needs the distribution.
+    let magnitudes: Float64Array | undefined
+    function correlationPercentile(percentile: number) {
+      if (!rows.length) return 0
+      if (!magnitudes) {
+        magnitudes = new Float64Array(rows.length / 2)
+        let next = 0
+        for (let row = 0; row < adjusted.length; row++) {
+          if (adjusted[row] < cutoff) magnitudes[next++] = Math.abs(correlation[row])
+        }
+        magnitudes.sort()
+      }
+
+      const rank = ((magnitudes.length - 1) * percentile) / 100
+      const lower = magnitudes[Math.floor(rank)]
+      const upper = magnitudes[Math.ceil(rank)]
+      return lower + (upper - lower) * (rank - Math.floor(rank))
     }
-    magnitudes.sort()
-    const rank = (magnitudes.length - 1) * 0.95
-    const lower = magnitudes[Math.floor(rank)]
-    const upper = magnitudes[Math.ceil(rank)]
-    return lower + (upper - lower) * (rank - Math.floor(rank))
+
+    return { cutoff, maximum, offsets, rows, correlationPercentile }
   }
 
   components(index: ReturnType<Network['filter']>, minimum: number) {

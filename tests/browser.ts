@@ -31,6 +31,56 @@ try {
   const gene = page.locator('#gene')
   const picker = page.locator('input[type=file]')
   const summary = page.locator('.summary')
+  const recenter = page.getByRole('button', { name: 'Re-center' })
+  const probes = page.getByRole('button', { name: 'Show meth. probes' })
+
+  async function checkNodeMenu() {
+    // At depth zero the only node sits at the center of the canvas.
+    const box = await page.locator('.canvas').boundingBox()
+    assert(box)
+    const x = box.x + box.width / 2
+    const y = box.y + box.height / 2
+    const methylation = (await page.locator('.search small').innerText()) === 'Methylation'
+    const symbol = await gene.inputValue()
+    await page.mouse.click(x, y)
+    await recenter.waitFor()
+    assert.equal(await probes.count(), methylation ? 1 : 0)
+    await page.keyboard.press('Escape')
+    await recenter.waitFor({ state: 'hidden' })
+
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    await page.mouse.move(x + 110, y, { steps: 10 })
+    await page.mouse.up()
+    assert.equal(await recenter.count(), 0)
+    await page.mouse.click(x + 110, y)
+    await recenter.waitFor()
+
+    if (methylation) {
+      await probes.click()
+      const dialog = page.getByRole('dialog')
+      await dialog.waitFor()
+      assert.equal(await recenter.count(), 0)
+      await dialog.getByText('Loading methylation probes…').waitFor({ state: 'hidden' })
+      assert.equal(await dialog.getByText(/Could not load/).count(), 0)
+      if (symbol === 'TP53')
+        await dialog.getByRole('img', { name: 'chr17 position (Mb, hg38)' }).waitFor()
+      if (process.env.SHOTS) await dialog.screenshot({ path: '/tmp/probes.png' })
+      await page.keyboard.press('Escape')
+      await dialog.waitFor({ state: 'hidden' })
+      assert.equal(await gene.inputValue(), symbol)
+      // The moved node must still be at the drop position.
+      await page.mouse.click(x + 110, y)
+      await recenter.waitFor()
+    }
+
+    await recenter.click()
+    await summary.waitFor()
+    await page.mouse.click(x, y)
+    await recenter.waitFor()
+    await page.mouse.click(10, 10)
+    await recenter.waitFor({ state: 'hidden' })
+  }
   assert(await gene.isDisabled())
   if (process.env.SHOTS) await page.screenshot({ path: '/tmp/empty.png' })
   // Sample renderer RSS on Linux, including the dedicated worker.
@@ -118,6 +168,7 @@ try {
     await page.locator('#depth').fill('0')
     await summary.waitFor()
     assert.match(await summary.innerText(), /1 feature · 0 connections/)
+    await checkNodeMenu()
     await gene.click()
     await gene.fill('tp53')
     const methylation = page.getByRole('option').filter({ hasText: 'Methylation' }).first()
@@ -125,6 +176,7 @@ try {
       await methylation.click()
       await summary.waitFor()
       assert.equal(await page.locator('.search small').innerText(), 'Methylation')
+      await checkNodeMenu()
     } else await gene.press('Escape')
 
     if (process.env.SHOTS) {

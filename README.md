@@ -13,10 +13,14 @@ npm run dev
 ```
 
 Open the local URL printed by Vite. Choose **Load network** and open an
-`edges.parquet` export. **Neighborhood** opens first. Browse groups with the arrows above
-the graph. Click a node to open it in **Gene**, or switch to **Gene** to search
-by gene symbol and select a measurement. Switching back restores the last
-neighborhood unless a filter changed.
+`edges.parquet` export. **Neighborhood** opens first. Browse groups with the
+arrows above the graph. Click a node and choose **Re-center** to focus on it
+in **Gene**, or switch to **Gene** to search by gene symbol and select a
+measurement. Switching back restores the last neighborhood unless a filter changed.
+
+In either view, click a methylation diamond and choose **Show meth. probes**
+to inspect the locus while keeping your graph view. Close the overlay with
+Escape, the close button or a click outside it.
 
 Drag a node to let the surrounding network adjust in real time,
 drag the background to pan, and scroll to zoom. Hover for details.
@@ -53,6 +57,32 @@ containing names such as `TP53_expr` and `TP53_methylation`, and numeric columns
 The reader supports Zstandard compression and dictionary-encoded names.
 Missing or invalid values in the required columns cause the load to fail.
 An unsuccessful replacement leaves the current network available.
+
+## Methylation probe tracks
+
+The tracks show Illumina HM450 reference annotations for hg38 (GENCODE v36).
+They match gene symbols exactly and show each chromosome separately. The
+positions describe the reference array, independent of which probes passed
+filtering in a particular study.
+
+Teal dots mark probes assigned to the selected gene's promoter. Each probe
+goes to the closest downstream transcript start at a distance strictly between
+0 and 1,500 bp, breaking ties by gene symbol. Gray dots show the remaining
+mapped probes annotated to this gene. Filled triangles mark transcript starts
+and outlined triangles mark other genes' starts that won a probe assignment.
+Blue bars show CpG islands. Vertical offsets separate nearby markers.
+
+The app loads compressed reference data from `static/tracks/` on demand.
+Normal builds use the bundled files. To regenerate them, decompress the
+[InfiniumAnnotation HM450 manifest](https://raw.githubusercontent.com/zhou-lab/InfiniumAnnotationV1/main/Anno/HM450/HM450.hg38.manifest.gencode.v36.tsv.gz)
+and run the following command from the repository root.
+
+```sh
+npm run generate-tracks -- /path/to/HM450.hg38.manifest.gencode.v36.tsv
+```
+
+The uncompressed TSV used for this bundle has SHA-256
+`5a3197dab74f5ac06eaa211182d7dbbbddc2396686101cc6c8921671bb0d300b`.
 
 ## Build and test
 

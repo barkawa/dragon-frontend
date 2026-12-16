@@ -1,7 +1,10 @@
 <script lang="ts">
   import { drawLabels, labelLimit } from './labels'
   import cytoscape from 'cytoscape'
-  import { onMount } from 'svelte'
+  import { onMount, tick } from 'svelte'
+  import Crosshair from '@lucide/svelte/icons/crosshair'
+  import ChartNoAxesColumn from '@lucide/svelte/icons/chart-no-axes-column'
+  import ProbeDialog from './ProbeDialog.svelte'
   import Plus from '@lucide/svelte/icons/plus'
   import Minus from '@lucide/svelte/icons/minus'
   import Maximize from '@lucide/svelte/icons/maximize'
@@ -23,6 +26,28 @@
   let labels: HTMLCanvasElement
   let cy = $state.raw<cytoscape.Core>()
   let tip = $state<{ x: number; y: number; text: string }>()
+  let probes: ProbeDialog
+  let menu = $state<HTMLDivElement>()
+  let target = $state.raw<Feature>()
+
+  async function openMenu(feature: Feature, x: number, y: number, radius: number) {
+    tip = undefined
+    target = feature
+    await tick()
+    if (!target || !menu) return
+
+    let left = x + radius + 10
+    if (left + menu.offsetWidth > container.clientWidth - 4)
+      left = x - radius - 10 - menu.offsetWidth
+    const top = Math.min(y - menu.offsetHeight / 2, container.clientHeight - menu.offsetHeight - 4)
+    menu.style.left = Math.max(4, left) + 'px'
+    menu.style.top = Math.max(4, top) + 'px'
+    menu.querySelector('button')?.focus({ preventScroll: true })
+  }
+
+  function dismissMenu(event: Event) {
+    if (target && !menu?.contains(event.target as Node)) target = undefined
+  }
 
   function fit() {
     if (!cy || !cy.nodes().length) return
@@ -107,8 +132,13 @@
       } satisfies Drag)
     })
     cy = view
-    view.on('tap', 'node', (e) => select(Number(e.target.id())))
+    view.on('tap', 'node', (e) => {
+      const { x, y } = e.target.renderedPosition()
+      openMenu(features[Number(e.target.id())], x, y, e.target.renderedWidth() / 2)
+    })
+    view.on('drag viewport', () => (target = undefined))
     view.on('mousemove', 'node,edge', (e) => {
+      if (target) return
       const item = e.target
       const data = item.data()
       const label = (id: string) => {
@@ -143,6 +173,8 @@
 
   $effect(() => {
     if (!cy) return
+    target = undefined
+    probes.close()
     tip = undefined
     cy.elements().remove()
     if (!graph) return
@@ -226,12 +258,51 @@
   })
 </script>
 
+<svelte:window
+  onpointerdown={dismissMenu}
+  onfocusin={dismissMenu}
+  onkeydown={(e) => {
+    if (e.key === 'Escape') target = undefined
+  }}
+/>
+
 <div class="canvas" bind:this={container}></div>
 <canvas
   class="pointer-events-none absolute inset-0 h-full w-full"
   aria-hidden="true"
   bind:this={labels}
 ></canvas>
+<ProbeDialog bind:this={probes} />
+{#if target}
+  {@const feature = target}
+  <div
+    bind:this={menu}
+    role="group"
+    aria-label={feature.gene + ' actions'}
+    class="menu absolute z-10 rounded-box border border-base-300 bg-base-100 p-1 shadow-lg"
+  >
+    <button
+      class="btn btn-ghost btn-sm justify-start font-normal"
+      onclick={() => {
+        select(feature.id)
+        target = undefined
+      }}
+    >
+      <Crosshair size={16} /> Re-center
+    </button>
+    {#if feature.methylation}
+      <button
+        class="btn btn-ghost btn-sm justify-start font-normal"
+        onclick={() => {
+          probes.show(feature.gene)
+          target = undefined
+        }}
+      >
+        <ChartNoAxesColumn size={16} /> Show meth. probes
+      </button>
+    {/if}
+  </div>
+{/if}
 {#if tip}
   <div
     class="detail pointer-events-none whitespace-pre-line rounded-box bg-base-100 px-4 py-3 text-sm shadow-lg"

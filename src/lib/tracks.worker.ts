@@ -9,7 +9,7 @@ async function loadPartition(index: number) {
   const cached = cache.get(index)
   if (cached) return cached
 
-  const response = await fetch('/tracks/' + index + '.bin')
+  const response = await fetch(`${import.meta.env.APP_BASE}/tracks/${index}.bin`)
   if (!response.ok || !response.body) throw new Error('Missing tracks')
 
   const stream = response.body.pipeThrough(new DecompressionStream('gzip'))

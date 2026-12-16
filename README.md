@@ -1,5 +1,7 @@
 # DRAGON Network Explorer
 
+[Open the hosted explorer](https://barkawa.github.io/dragon-frontend/)
+
 Explore a DRAGON regulatory network in a desktop browser. The browser reads the
 selected file locally. There is no upload, external service, or Python dependency.
 

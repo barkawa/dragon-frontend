@@ -1,5 +1,6 @@
 <script lang="ts">
   import './app.css'
+  import { asset } from '$app/paths'
   import { onDestroy, tick } from 'svelte'
   import FolderOpen from '@lucide/svelte/icons/folder-open'
   import Search from '@lucide/svelte/icons/search'
@@ -170,7 +171,7 @@
 </script>
 
 <svelte:head>
-  <link rel="icon" href="/favicon.svg" /><title>DRAGON · Network explorer</title>
+  <link rel="icon" href={asset('favicon.svg')} /><title>DRAGON · Network explorer</title>
 </svelte:head>
 <main>
   <section aria-label="Network graph">

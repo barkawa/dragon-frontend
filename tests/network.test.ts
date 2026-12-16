@@ -60,3 +60,47 @@ test('color diverges by sign and width increases with absolute correlation', () 
 test('rejects invalid files', async () => {
   await assert.rejects(readNetwork(new Blob(['bad file']), () => {}))
 })
+
+test('initial strength uses the interpolated 95th percentile of significant magnitudes', () => {
+  const network = example()
+  network.correlation[3] = -0.4
+  assert.ok(Math.abs(network.initialMinimum(network.filter(0.005)) - 0.385) < 1e-12)
+  assert.equal(network.initialMinimum(network.filter(0.002)), 0.1)
+  assert.equal(network.initialMinimum(network.filter(0.001)), 0)
+  network.correlation.fill(-0.2)
+  const index = network.filter(1)
+  assert.equal(network.initialMinimum(index), 0.2)
+  assert.equal(network.components(index, 0.2)[0].size, 5)
+})
+
+test('strong components exclude weak internal edges and join across qualifying bridges', () => {
+  const network = example()
+  const index = network.filter(1)
+  assert.deepEqual(network.components(index, 0.8), [])
+  assert.deepEqual(network.components(index, 0.4), [
+    { root: 3, size: 2 },
+    { root: 4, size: 2 },
+  ])
+  assert.deepEqual(network.components(index, 0.3), [{ root: 0, size: 4 }])
+  const graph = network.neighborhood(index, 0, Infinity, 0.2)
+  assert.deepEqual(graph.counts, { nodes: 5, edges: 4 })
+  assert.deepEqual(network.components(index, 0), [{ root: 0, size: 5 }])
+  assert.deepEqual(network.components(network.filter(0.005), 0.4), [{ root: 3, size: 2 }])
+})
+
+test('unlimited traversal reaches both ends of a long chain and ranks larger groups first', () => {
+  const network = new Network(101)
+  network.features = Array.from({ length: 103 }, (_, id) => parseFeature('G' + id + '_expr', id))
+  for (let i = 0; i < 101; i++) {
+    network.source[i] = i
+    network.target[i] = i + 1
+  }
+  network.target[100] = 102
+  network.source[100] = 101
+  const index = network.filter(1)
+  assert.deepEqual(network.components(index, 0), [
+    { root: 1, size: 101 },
+    { root: 101, size: 2 },
+  ])
+  assert.equal(network.neighborhood(index, 1, Infinity).ids.length, 101)
+})

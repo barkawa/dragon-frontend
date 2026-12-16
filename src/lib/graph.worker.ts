@@ -1,6 +1,6 @@
 import { createLayout, type LayoutNode } from './layout.ts'
 import { readNetwork } from './read.ts'
-import { maxVisibleEdges } from './network.ts'
+import { defaultCutoff, maxVisibleEdges } from './network.ts'
 import type { Network, Feature, Selection, Counts, Edge } from './network.ts'
 
 export type Drag = {
@@ -13,15 +13,31 @@ export type Drag = {
 }
 export type Frame = { type: 'positions'; version: number; positions: Float32Array }
 export type Request = Drag | { file: File } | (Selection & { version: number; confirmed: boolean })
+export type Neighborhood = { root: number; position: number; total: number }
 export type Response =
   | { type: 'progress'; percent: number }
-  | { type: 'loaded'; features: Feature[] }
+  | { type: 'loaded'; features: Feature[]; minimum: number }
   | { type: 'error' }
-  | { type: 'warning'; version: number; counts: Counts; blocked: boolean }
-  | { type: 'graph'; version: number; nodes: LayoutNode[]; edges: Edge[]; maximum: number }
+  | { type: 'empty'; version: number }
+  | {
+      type: 'warning'
+      neighborhood?: Neighborhood
+      version: number
+      counts: Counts
+      blocked: boolean
+    }
+  | {
+      type: 'graph'
+      neighborhood?: Neighborhood
+      version: number
+      nodes: LayoutNode[]
+      edges: Edge[]
+      maximum: number
+    }
 
 let network: Network
-let index: ReturnType<Network['filter']> | undefined
+let index: ReturnType<Network['filter']>
+let cache: { minimum: number; groups: ReturnType<Network['components']> } | undefined
 let latest = 0
 let layout: ReturnType<typeof createLayout> | undefined
 
@@ -33,7 +49,9 @@ self.onmessage = async ({ data }: { data: Request }) => {
   try {
     if ('file' in data) {
       network = await readNetwork(data.file, (percent) => send({ type: 'progress', percent }))
-      send({ type: 'loaded', features: network.features })
+      index = network.filter(defaultCutoff)
+      cache = undefined
+      send({ type: 'loaded', features: network.features, minimum: network.initialMinimum(index) })
       return
     }
 
@@ -55,14 +73,35 @@ self.onmessage = async ({ data }: { data: Request }) => {
 
     layout?.simulation.stop()
     layout = undefined
-    const { root, depth, cutoff, version, confirmed } = data
+    const { cutoff, version, confirmed } = data
     latest = version
-    if (index?.cutoff !== cutoff) index = network.filter(cutoff)
+    if (index.cutoff !== cutoff) {
+      index = network.filter(cutoff)
+      cache = undefined
+    }
     const { maximum } = index
-    const { ids, counts, edges } = network.neighborhood(index, root, depth)
+    let neighborhood: Neighborhood | undefined
+    let selection
+    if (data.view === 'neighborhood') {
+      const { minimum, position } = data
+      if (cache?.minimum !== minimum) {
+        cache = { minimum, groups: network.components(index, minimum) }
+      }
+      const group = cache.groups[position]
+      if (!group) {
+        send({ type: 'empty', version })
+        return
+      }
+      neighborhood = { root: group.root, position, total: cache.groups.length }
+      selection = network.neighborhood(index, group.root, Infinity, minimum)
+    } else {
+      selection = network.neighborhood(index, data.root, data.depth)
+    }
+
+    const { ids, counts, edges } = selection
     const blocked = counts.edges > maxVisibleEdges || counts.nodes > 2000
     if (blocked || (!confirmed && (counts.nodes > 300 || counts.edges > 1000))) {
-      send({ type: 'warning', version, counts, blocked })
+      send({ type: 'warning', version, neighborhood, counts, blocked })
       return
     }
 
@@ -73,7 +112,7 @@ self.onmessage = async ({ data }: { data: Request }) => {
       if (nodes.length > 100) await new Promise((resolve) => setTimeout(resolve, 0))
       if (latest !== version) return
     }
-    send({ type: 'graph', version, nodes, edges, maximum })
+    send({ type: 'graph', version, neighborhood, nodes, edges, maximum })
 
     // Only positions change during a drag. Avoid copying all the edge metadata per tick.
     function sendPositions() {

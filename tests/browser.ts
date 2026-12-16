@@ -58,13 +58,41 @@ try {
     sample.unref()
     const start = Date.now()
     await picker.setInputFiles(file)
-    await page.getByRole('progressbar').waitFor()
+
     if (process.env.SHOTS) await page.screenshot({ path: '/tmp/loading.png' })
     await page.waitForFunction(
-      () => document.querySelector('#gene:enabled') || document.querySelector('.error'),
+      () => document.querySelector('#minimum:enabled') || document.querySelector('.error'),
     )
     assert.equal(await page.locator('.error').count(), 0)
     console.log(file, Date.now() - start, 'ms load')
+    const navigation = page.getByRole('navigation', { name: 'Neighborhoods' })
+    const empty = page.getByText('No matching neighborhoods')
+    await navigation.or(empty).waitFor()
+    const minimum = page.locator('#minimum')
+    const initial = await minimum.inputValue()
+    assert(initial && Number(initial) >= 0 && Number(initial) <= 1)
+    if (await navigation.count()) {
+      if (process.env.SHOTS) await page.screenshot({ path: '/tmp/neighborhood.png' })
+      const previous = page.getByLabel('Previous neighborhood')
+      const next = page.getByLabel('Next neighborhood')
+      assert(await previous.isDisabled())
+      if (await next.isEnabled()) {
+        await next.click()
+        await navigation.getByText(/^2 \/ /).waitFor()
+        const title = await navigation.locator('strong').innerText()
+        await page.getByRole('button', { name: 'Gene', exact: true }).click()
+        await gene.waitFor()
+        await page.getByRole('button', { name: 'Neighborhood', exact: true }).click()
+        await navigation.getByText(/^2 \/ /).waitFor()
+        assert.equal(await navigation.locator('strong').innerText(), title)
+        await previous.click()
+        await navigation.getByText(/^1 \/ /).waitFor()
+      }
+    }
+    await minimum.fill('1')
+    await navigation.or(empty).waitFor()
+    await page.getByRole('button', { name: 'Gene', exact: true }).click()
+    await gene.waitFor()
     const cutoff = page.locator('#cutoff')
     assert.equal(await cutoff.inputValue(), '0.05')
     await cutoff.press('ArrowUp')

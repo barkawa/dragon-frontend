@@ -1,6 +1,9 @@
 export type Feature = { id: number; gene: string; methylation: boolean }
 export type Edge = { source: number; target: number; correlation: number; adjusted: number }
-export type Selection = { root: number; depth: number; cutoff: number }
+export const defaultCutoff = 0.05
+export type Selection =
+  | { view: 'gene'; root: number; depth: number; cutoff: number }
+  | { view: 'neighborhood'; position: number; minimum: number; cutoff: number }
 export type Counts = { nodes: number; edges: number }
 
 export function parseFeature(name: string, id: number): Feature {
@@ -64,7 +67,64 @@ export class Network {
     return { cutoff, maximum, offsets, rows }
   }
 
-  neighborhood(index: ReturnType<Network['filter']>, root: number, depth: number) {
+  initialMinimum(index: ReturnType<Network['filter']>) {
+    // Each edge occurs twice in the adjacency index. Sample it only once.
+    const magnitudes = new Float64Array(index.rows.length / 2)
+    if (!magnitudes.length) return 0
+    let next = 0
+    for (let row = 0; row < this.adjusted.length; row++) {
+      if (this.adjusted[row] < index.cutoff) magnitudes[next++] = Math.abs(this.correlation[row])
+    }
+    magnitudes.sort()
+    const rank = (magnitudes.length - 1) * 0.95
+    const lower = magnitudes[Math.floor(rank)]
+    const upper = magnitudes[Math.ceil(rank)]
+    return lower + (upper - lower) * (rank - Math.floor(rank))
+  }
+
+  components(index: ReturnType<Network['filter']>, minimum: number) {
+    const { offsets, rows } = index
+    const seen = new Uint8Array(this.features.length)
+    const groups: { root: number; size: number }[] = []
+    const compare = (a: number, b: number) => {
+      const first = this.features[a]
+      const second = this.features[b]
+      return (
+        first.gene.localeCompare(second.gene) ||
+        Number(first.methylation) - Number(second.methylation)
+      )
+    }
+
+    for (let start = 0; start < seen.length; start++) {
+      if (seen[start]) continue
+      seen[start] = 1
+      const ids = [start]
+      let root = start
+      let highestDegree = 0
+      for (const id of ids) {
+        let degree = 0
+        for (let j = offsets[id]; j < offsets[id + 1]; j++) {
+          const row = rows[j]
+          if (Math.abs(this.correlation[row]) < minimum) continue
+          degree++
+          const neighbor = this.source[row] === id ? this.target[row] : this.source[row]
+          if (!seen[neighbor]) {
+            seen[neighbor] = 1
+            ids.push(neighbor)
+          }
+        }
+        if (degree > highestDegree || (degree === highestDegree && compare(id, root) < 0)) {
+          root = id
+          highestDegree = degree
+        }
+      }
+      if (ids.length > 1) groups.push({ root, size: ids.length })
+    }
+
+    return groups.sort((a, b) => b.size - a.size || compare(a.root, b.root))
+  }
+
+  neighborhood(index: ReturnType<Network['filter']>, root: number, depth: number, minimum = 0) {
     const { offsets, rows } = index
     const { source, target, correlation, adjusted } = this
     const ids = [root]
@@ -78,6 +138,7 @@ export class Network {
         const id = ids[start++]
         for (let j = offsets[id]; j < offsets[id + 1]; j++) {
           const row = rows[j]
+          if (Math.abs(correlation[row]) < minimum) continue
           const neighbor = source[row] === id ? target[row] : source[row]
           if (!seen[neighbor]) {
             seen[neighbor] = 1
@@ -94,6 +155,7 @@ export class Network {
       for (let j = offsets[id]; j < offsets[id + 1]; j++) {
         const row = rows[j]
         if (source[row] !== id || !seen[target[row]]) continue
+        if (Math.abs(correlation[row]) < minimum) continue
         count++
         if (count <= maxVisibleEdges)
           edges.push({

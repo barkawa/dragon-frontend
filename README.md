@@ -13,8 +13,12 @@ npm run dev
 ```
 
 Open the local URL printed by Vite. Choose **Load network** and open an
-`edges.parquet` export. Search by gene symbol and select the measurement of
-interest. Clicking a node changes the focus. Drag a node to let the surrounding network adjust in real time,
+`edges.parquet` export. **Neighborhood** opens first. Browse groups with the arrows above
+the graph. Click a node to open it in **Gene**, or switch to **Gene** to search
+by gene symbol and select a measurement. Switching back restores the last
+neighborhood unless a filter changed.
+
+Drag a node to let the surrounding network adjust in real time,
 drag the background to pan, and scroll to zoom. Hover for details.
 
 ## Reading the graph
@@ -22,14 +26,23 @@ drag the background to pan, and scroll to zoom. Hover for details.
 - Diamonds represent promoter methylation and circles represent expression.
 - The cutoff keeps edges whose adjusted p-value is strictly below the chosen
   value, initially 0.05 with steps of 0.005. This includes within-layer and cross-layer pairs.
-- Depth counts undirected steps from the selected feature. Depth 0 shows only
+- Neighborhoods are connected groups of at least two features with no depth
+  limit. Each displayed edge must also meet the minimum absolute partial
+  correlation. A single qualifying bridge joins two groups.
+- The minimum starts at the linearly interpolated 95th percentile of absolute
+  partial correlations passing the initial cutoff, or zero if none qualify.
+  Ties are included, so more than 5% of edges may qualify. Changing the
+  adjusted p-value cutoff preserves this editable minimum.
+- Larger groups appear first. The most connected feature gives each group
+  its title. Ties use gene name alphabetically, then expression before methylation.
+- Gene view ignores the correlation minimum. Depth counts undirected steps from the selected feature. Depth 0 shows only
   that feature. The graph includes every qualifying edge between visible nodes.
 - Blue means negative partial correlation and red means positive. Color
   intensity and width increase with absolute correlation. The scale uses the
   largest absolute value passing the cutoff across the file. The lowest quarter
   of the magnitude range uses half the visual range to distinguish weak edges.
 - The explorer asks before drawing more than 300 nodes or 1,000 edges. Views
-  above 2,000 nodes or 10,000 edges require a smaller depth or stricter cutoff
+  above 2,000 nodes or 10,000 edges require a smaller depth or stricter filters
   to protect browser responsiveness. Counts include all matching connections.
 
 ## Input
